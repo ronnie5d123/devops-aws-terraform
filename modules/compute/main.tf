@@ -65,6 +65,10 @@ resource "aws_instance" "app" {
   ami           = data.aws_ssm_parameter.al2023_ami.value
   instance_type = "t3.micro"
 
+  metadata_options {
+    http_tokens = "required"
+  }
+
   subnet_id              = var.public_subnet_id
   vpc_security_group_ids = [aws_security_group.ec2.id]
   iam_instance_profile   = var.instance_profile_name
