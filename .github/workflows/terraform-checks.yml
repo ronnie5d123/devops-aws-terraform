@@ -24,11 +24,56 @@ jobs:
         with:
           terraform_version: "1.15.8"
 
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
       - name: Check formatting
         run: terraform fmt -check -recursive
 
-      - name: Initialize Terraform
-        run: terraform init -backend=false
+      - name: Initialize root Terraform without a backend
+        run: terraform init -backend=false -input=false -no-color
+        working-directory: .
 
-      - name: Validate configuration
-        run: terraform validate
+      - name: Validate root Terraform configuration
+        run: terraform validate -no-color
+        working-directory: .
+
+      - name: Initialize TFLint AWS plugin for root
+        run: tflint --init
+        working-directory: .
+
+      - name: Lint root Terraform configuration
+        run: tflint
+        working-directory: .
+
+      - name: Initialize bootstrap Terraform without a backend
+        run: terraform init -backend=false -input=false -no-color
+        working-directory: backend-bootstrap
+
+      - name: Validate bootstrap Terraform configuration
+        run: terraform validate -no-color
+        working-directory: backend-bootstrap
+
+      - name: Initialize TFLint AWS plugin for bootstrap
+        run: tflint --init --config ../.tflint.hcl
+        working-directory: backend-bootstrap
+
+      - name: Lint bootstrap Terraform configuration
+        run: tflint --config ../.tflint.hcl
+        working-directory: backend-bootstrap
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Checkov
+        run: python -m pip install checkov==3.4.14
+
+      - name: Scan root Terraform configuration with Checkov
+        run: checkov -d . --framework terraform --skip-path .terraform --skip-path backend-bootstrap --compact --soft-fail
+
+      - name: Scan bootstrap Terraform configuration with Checkov
+        run: checkov -d backend-bootstrap --framework terraform --skip-path .terraform --compact --soft-fail
