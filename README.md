@@ -1,14 +1,28 @@
 # AWS Terraform Learning Project
 
+> **Project summary**
+> - Modular Terraform (network, compute, IAM, storage) for a two-AZ VPC with 2 public and 2 private subnets, an Nginx EC2 instance (IMDSv2, encrypted EBS), SSM access, an encrypted application S3 bucket, and S3 remote state with native locking (`use_lockfile`).
+> - Terraform created 29 resources; the deployment was verified on 11 December 2026, then destroyed to avoid cost. The separate remote-state backend remains.
+> - Verified: instance health, IMDSv2, encrypted EBS, SSM connectivity, HTTP 200, security group rules, S3 settings, and the remote-state object.
+> - Not done: HTTPS/TLS (port 443 rule exists, but no listener or certificate); NAT Gateway was never deployed or tested; private subnets held no workloads.
+> - CI: fmt, validate, TFLint, Checkov (`--soft-fail`, so findings do not fail the build); no AWS credentials in CI.
+
+## Known limitations
+
+- Checkov uses `--soft-fail`, so findings do not fail the build.
+- The SSH CIDR is derived from the public IP detected at plan time and can change between networks.
+- The application bucket name is hardcoded in `storage-module.tf`.
+- Port 443 is open in the security group, but TLS is not configured.
+
 This modular AWS Terraform repository is a learning and portfolio project covering reusable modules, remote-state bootstrapping, VPC networking, IAM, S3, EC2, CI validation, and static security scanning.
 
-The main/root infrastructure was deployed and verified in AWS on 11 December 2026, then successfully destroyed. **The application infrastructure is currently destroyed and is not running.** The separate S3 remote-state backend remains available. This is a learning project, not production-ready infrastructure.
+This is a learning project, not production-ready infrastructure.
 
 The separate `backend-bootstrap` S3 bucket was provisioned for root remote state and remains in place. The application infrastructure is managed by the root configuration; the bootstrap configuration uses its own local state.
 
 ## Architecture and deployment lifecycle
 
-The root configuration calls separate network, compute, IAM, and storage modules. The completed deployment used a VPC in `us-east-1` with two public and two private subnets across two Availability Zones. The Amazon Linux 2023 `t3.micro` EC2 instance ran Nginx in public subnet 1 with a public IPv4 address. Its 10 GB `gp3` root EBS volume was encrypted, and IMDSv2 was required. NAT was intentionally disabled to avoid its additional charges. The application resources shown in the diagram have since been destroyed; the diagram describes the former deployment, not the current AWS environment.
+The root configuration calls separate network, compute, IAM, and storage modules. The completed deployment used a VPC in `us-east-1` with two public and two private subnets across two Availability Zones. The Amazon Linux 2023 `t3.micro` EC2 instance ran Nginx in public subnet 1 with a public IPv4 address. Its 10 GB `gp3` root EBS volume was encrypted, and IMDSv2 was required. NAT was intentionally disabled to avoid its additional charges. The verified application deployment was later destroyed; the diagram describes its former architecture, not current resources.
 
 ```mermaid
 flowchart LR
@@ -88,9 +102,9 @@ flowchart LR
     root -.->|S3 backend state and native lockfile| stateBucket
 ```
 
-The Terraform configuration has `enable_nat_gateway = false`. During the deployment, the private subnets had no internet egress route, while VPC-local communication remained available through the VPC's local route. Enabling the option would create one NAT Gateway in `us-east-1a` and a default route for the shared private route table; NAT was not created. The application VPC and its subnets have since been destroyed.
+The Terraform configuration has `enable_nat_gateway = false`. During the deployment, the private subnets had no internet egress route, while VPC-local communication remained available through the VPC's local route. Enabling the option would create one NAT Gateway in `us-east-1a` and a default route for the shared private route table; NAT was not created.
 
-During the deployment, the EC2 security group allowed HTTP (TCP 80) and HTTPS (TCP 443) ingress from the internet and restricted SSH (TCP 22) to one configured public IPv4 address (`/32`). **Only the HTTP website was verified. An HTTPS/TLS listener and certificate were not configured or verified; the port 443 security-group rule does not mean HTTPS is working. The application security group was destroyed with the application infrastructure.**
+During the deployment, the EC2 security group allowed HTTP (TCP 80) and HTTPS (TCP 443) ingress from the internet and restricted SSH (TCP 22) to one configured public IPv4 address (`/32`). **Only the HTTP website was verified. An HTTPS/TLS listener and certificate were not configured or verified; the port 443 security-group rule does not mean HTTPS is working.**
 
 ## Module responsibilities
 
@@ -102,7 +116,7 @@ During the deployment, the EC2 security group allowed HTTP (TCP 80) and HTTPS (T
 | `storage` | Creates the application S3 bucket with versioning, SSE-S3 encryption, public-access blocking, and bucket-owner-enforced ownership. |
 | `backend-bootstrap` | Separately creates a randomly suffixed remote-state S3 bucket with versioning, SSE-S3, public-access blocking, ownership controls, `force_destroy = false`, and `prevent_destroy = true`. Its own state uses the local backend. |
 
-During the deployment, the EC2 instance was in public subnet 1 with a public IPv4 address. Its IAM role had `AmazonSSMManagedInstanceCore` attached and was associated with an instance profile; Systems Manager connectivity and read-only diagnostics were verified. These application resources have since been destroyed.
+During the deployment, the EC2 instance was in public subnet 1 with a public IPv4 address. Its IAM role had `AmazonSSMManagedInstanceCore` attached and was associated with an instance profile; Systems Manager connectivity and read-only diagnostics were verified.
 
 ## Prerequisites
 
@@ -198,16 +212,16 @@ CI does not configure AWS credentials or OIDC, does not access the S3 backend, a
 
 ## Security design and limitations
 
-The following describes the Terraform configuration and controls observed during the completed deployment. The application resources were subsequently destroyed, so these are not active AWS security settings.
+The application stack has been destroyed; this list describes the Terraform configuration, not active AWS settings.
 
 - EC2 metadata options require IMDSv2 tokens.
 - The VPC default security group is configured with no ingress or egress rules. The application EC2 uses its own security group.
-- During deployment, SSH was restricted to the configured CIDR derived from the detected public IP; HTTP and HTTPS ingress rules allowed `0.0.0.0/0`.
+- The compute configuration derives the SSH CIDR from the public IP detected at plan time; HTTP and HTTPS ingress rules allow `0.0.0.0/0`.
 - The EC2 security group allows all IPv4 egress.
 - The application S3 bucket enables versioning, SSE-S3 (AES-256), public-access blocking, and bucket-owner-enforced ownership.
 - The bootstrap state bucket enables versioning, SSE-S3, public-access blocking, and ownership controls. It also has `force_destroy = false` and a Terraform `prevent_destroy` lifecycle rule.
-- The application S3 bucket and application VPC were destroyed. In the deployed configuration, the application bucket used SSE-S3, not KMS, and did not configure access logging, lifecycle rules, cross-region replication, or event notifications. The VPC did not configure Flow Logs.
-- This project has no load balancer or Auto Scaling Group; the EC2 instance is directly exposed through a public IPv4 address, with HTTP/HTTPS allowed from the internet.
+- The application bucket configuration uses SSE-S3 rather than KMS and has no access logging, lifecycle rules, cross-region replication, or event notifications. The VPC configuration does not enable Flow Logs.
+- The configuration has no load balancer or Auto Scaling Group and places EC2 in a public subnet with a public IPv4 address when deployed.
 
 These controls are learning examples, not a production security review or production-ready design.
 
@@ -221,7 +235,7 @@ Potential AWS charges include:
 - If `enable_nat_gateway = true`, NAT Gateway hourly and per-GB data-processing charges.
 - Potential cross-AZ data-transfer charges because both private subnets use one NAT Gateway in `us-east-1a`, including traffic from `us-east-1b`.
 
-NAT is disabled in this configuration to avoid its recurring hourly and processing charges. The application infrastructure has been destroyed, but the persistent backend bucket and its stored/versioned state may continue to incur S3 charges. Check current AWS pricing for the selected region and expected usage; no cost estimate or hard spending cap is claimed here.
+NAT is disabled in this configuration to avoid its recurring hourly and processing charges. The persistent backend bucket and its stored/versioned state may continue to incur S3 charges. Check current AWS pricing for the selected region and expected usage; no cost estimate or hard spending cap is claimed here.
 
 ## Validation and testing status
 
@@ -253,23 +267,13 @@ These deployment checks are separate from CI's static checks:
 - **GitHub Actions:** Runs the checks above. It has no AWS credentials and does not deploy infrastructure.
 - **Terraform plans:** Read-only plans show proposed actions; a plan alone does not prove deployment or runtime behavior.
 
-The deployment was subsequently removed using the reviewed Terraform destroy plan. Terraform reported **0 added, 0 changed, 29 destroyed**. Read-only cleanup verification confirmed `terraform state list` returned no resource addresses, the EC2 instance was terminated, the application VPC and application S3 bucket were not found, and the separate remote-state backend bucket and encrypted state object remained. The application infrastructure is **currently destroyed and not running**. These results document a learning/portfolio lifecycle, not production readiness. HTTPS/TLS was not configured or verified.
-
-## Evidence
-
-The screenshots in [`docs/evidence/`](./docs/evidence/) are historical captures from the deployed environment; they do not show currently running application infrastructure. The evidence inventory describes what each screenshot does and does not show: [`docs/evidence/README.md`](./docs/evidence/README.md).
-
-- [EC2 status checks](./docs/evidence/ec2-status-checks.png)
-- [Security group rules](./docs/evidence/security-group-rules.png)
-- [VPC overview](./docs/evidence/vpc-overview.png)
-- [VPC subnets](./docs/evidence/vpc-subnets.png)
-- [S3 security settings](./docs/evidence/s3-security-settings.png)
+The reviewed destroy plan reported **0 added, 0 changed, 29 destroyed**. Read-only cleanup verification confirmed `terraform state list` returned no resource addresses, the EC2 instance was terminated, the application VPC and application S3 bucket were not found, and the separate remote-state backend bucket and encrypted state object remained. These results document a learning/portfolio lifecycle, not production readiness. HTTPS/TLS was not configured or verified.
 
 ## Cleanup and state protection
 
-The application resources managed by the root configuration have been destroyed. The separate `backend-bootstrap` configuration manages the persistent remote-state bucket using its own local state; the bucket and root state object remain after the application destroy.
+The root application stack has been destroyed; the separate `backend-bootstrap` configuration manages the persistent remote-state bucket using its own local state, and the bucket and root state object remain.
 
-The completed root destroy removed the application infrastructure without removing the backend bucket. Before any future deployment cleanup, review the destroy plan carefully and preserve any data that must remain. The backend bucket must remain available while root state is stored there. The bootstrap bucket has `prevent_destroy` and `force_destroy = false`; do not remove it as part of routine application cleanup. Versioned S3 objects and delete markers may require separate, deliberate cleanup. Preserve the bootstrap local state and do not treat backend-bucket deletion as ordinary project cleanup.
+Before any future deployment cleanup, review the plan carefully and preserve any data that must remain. The backend bucket must remain available while root state is stored there. The bootstrap bucket has `prevent_destroy` and `force_destroy = false`; do not remove it as part of routine application cleanup. Versioned S3 objects and delete markers may require separate, deliberate cleanup. Preserve the bootstrap local state and do not treat backend-bucket deletion as ordinary project cleanup.
 
 ## Project structure
 
@@ -291,14 +295,6 @@ devops-aws-terraform/
 │   └── storage/
 ├── .tflint.hcl
 ├── .terraform.lock.hcl
-├── docs/
-│   └── evidence/
-│       ├── ec2-status-checks.png
-│       ├── README.md
-│       ├── s3-security-settings.png
-│       ├── security-group-rules.png
-│       ├── vpc-overview.png
-│       └── vpc-subnets.png
 ├── backend.tf
 ├── compute-module.tf
 ├── iam-module.tf
