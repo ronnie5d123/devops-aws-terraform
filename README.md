@@ -7,15 +7,17 @@ A modular Infrastructure as Code (IaC) project that provisions a secure, reusabl
 The project provisions the following AWS resources:
 
 - **Amazon VPC:** Custom network using CIDR `10.0.0.0/16`.
-- **Public and private subnets:** Distributed across two Availability Zones.
-- **Internet Gateway and route tables:** Enable internet routing for public subnets while private subnets have no direct internet route.
-- **Amazon EC2:** Amazon Linux 2023 instance running Nginx.
+- **Public subnets:** `10.0.1.0/24` in `us-east-1a` and `10.0.2.0/24` in `us-east-1b`.
+- **Private subnets:** `10.0.11.0/24` in `us-east-1a` and `10.0.12.0/24` in `us-east-1b`.
+- **Internet Gateway and route tables:** Public subnets route directly to the Internet Gateway. Private subnets share a route table and have no direct route to the Internet Gateway.
+- **Optional NAT Gateway:** Disabled by default. When enabled, one NAT Gateway in public subnet 1 provides outbound IPv4 internet connectivity to both private subnets.
+- **Amazon EC2:** Amazon Linux 2023 instance configured through user data to install and run Nginx.
 - **Security groups:** SSH access restricted to the current public IP, with HTTP and HTTPS ingress rules.
 - **AWS IAM:** EC2 role and instance profile with Systems Manager permissions.
 - **Amazon S3:** Versioned bucket with server-side encryption, public-access blocking, and bucket-owner-enforced object ownership.
 - **Terraform modules:** Separate modules for networking, compute, IAM, and storage.
 
-> Note: Private subnets currently have no NAT Gateway or other outbound internet route. The EC2 instance is deployed in a public subnet.
+> Note: With `enable_nat_gateway = false` (the default), private subnets have no internet egress route. VPC-local communication between resources remains available through the VPC's local route. Setting `enable_nat_gateway = true` creates one NAT Gateway in `us-east-1a` and adds a default route for the shared private route table. The EC2 instance remains in public subnet 1 and is configured with a public IPv4 address. Its security group permits HTTP and HTTPS ingress from the internet; SSH ingress is restricted to the configured SSH CIDR (the current public IPv4 address detected at plan time). This single-NAT setup has a single-AZ availability limitation and is a learning configuration, not a production-ready design.
 
 ## Project Structure
 
@@ -154,9 +156,9 @@ Additional verification includes:
 
 ## Cost Considerations
 
-This project uses a small EC2 instance and avoids NAT Gateways and managed databases to limit costs.
+This project uses a small EC2 instance and avoids NAT Gateway charges by default. Enabling `enable_nat_gateway` incurs recurring hourly NAT Gateway charges and per-GB data-processing charges. Because the single Gateway is in `us-east-1a`, traffic from the private subnet in `us-east-1b` may also incur cross-AZ data-transfer charges. The single Gateway is an availability dependency for both private subnets.
 
-AWS may still charge for EC2 compute, EBS storage, public IPv4 addresses, and S3 storage or requests. Review the AWS pricing applicable to your account and region.
+AWS may also charge for EC2 compute, EBS storage, public IPv4 addresses, and S3 storage or requests. Review current AWS pricing for your region and expected traffic before enabling NAT.
 
 Stop or destroy resources when they are no longer needed. Stopping EC2 does not eliminate all storage or public IPv4 costs.
 

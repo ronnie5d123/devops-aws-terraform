@@ -15,3 +15,9 @@ variable "environment" {
   type        = string
   default     = "dev"
 }
+
+variable "enable_nat_gateway" {
+  description = "Whether to enable optional outbound internet connectivity for the private subnets through a NAT Gateway."
+  type        = bool
+  default     = false
+}
