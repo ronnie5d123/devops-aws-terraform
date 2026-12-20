@@ -2,7 +2,6 @@ data "aws_partition" "current" {}
 
 locals {
   normalized_name_prefix = lower(replace("${var.project_name}-${var.environment}", "_", "-"))
-  iam_name_prefix        = trim(substr(local.normalized_name_prefix, 0, 43), "-")
 
   ec2_log_group_names = [
     "/aws/ec2/${var.project_name}/${var.environment}/messages",
