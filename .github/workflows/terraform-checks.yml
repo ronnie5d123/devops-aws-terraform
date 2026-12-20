@@ -3,12 +3,18 @@ name: Terraform Checks
 
 on:
   push:
-    branches: ["main", "master"]
+    branches:
+      - "**"
+  workflow_dispatch:
   pull_request:
     branches: ["main", "master"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: terraform-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -32,6 +38,8 @@ jobs:
       - name: Check formatting
         run: terraform fmt -check -recursive
 
+      # Root infrastructure
+
       - name: Initialize root Terraform without a backend
         run: terraform init -backend=false -input=false -no-color
         working-directory: .
@@ -48,21 +56,61 @@ jobs:
         run: tflint
         working-directory: .
 
-      - name: Initialize bootstrap Terraform without a backend
+      # Backend bootstrap
+
+      - name: Initialize backend bootstrap
         run: terraform init -backend=false -input=false -no-color
         working-directory: backend-bootstrap
 
-      - name: Validate bootstrap Terraform configuration
+      - name: Validate backend bootstrap
         run: terraform validate -no-color
         working-directory: backend-bootstrap
 
-      - name: Initialize TFLint AWS plugin for bootstrap
+      - name: Initialize TFLint for backend bootstrap
         run: tflint --init --config ../.tflint.hcl
         working-directory: backend-bootstrap
 
-      - name: Lint bootstrap Terraform configuration
+      - name: Lint backend bootstrap
         run: tflint --config ../.tflint.hcl
         working-directory: backend-bootstrap
+
+      # Application IAM bootstrap
+
+      - name: Initialize application IAM bootstrap
+        run: terraform init -backend=false -input=false -no-color
+        working-directory: application-iam-bootstrap
+
+      - name: Validate application IAM bootstrap
+        run: terraform validate -no-color
+        working-directory: application-iam-bootstrap
+
+      - name: Initialize TFLint for application IAM bootstrap
+        run: tflint --init --config ../.tflint.hcl
+        working-directory: application-iam-bootstrap
+
+      - name: Lint application IAM bootstrap
+        run: tflint --config ../.tflint.hcl
+        working-directory: application-iam-bootstrap
+
+      # GitHub OIDC bootstrap
+
+      - name: Initialize GitHub OIDC bootstrap
+        run: terraform init -backend=false -input=false -no-color
+        working-directory: github-oidc-bootstrap
+
+      - name: Validate GitHub OIDC bootstrap
+        run: terraform validate -no-color
+        working-directory: github-oidc-bootstrap
+
+      - name: Initialize TFLint for GitHub OIDC bootstrap
+        run: tflint --init --config ../.tflint.hcl
+        working-directory: github-oidc-bootstrap
+
+      - name: Lint GitHub OIDC bootstrap
+        run: tflint --config ../.tflint.hcl
+        working-directory: github-oidc-bootstrap
+
+      # Security scanning
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -73,7 +121,20 @@ jobs:
         run: python -m pip install checkov==3.4.14
 
       - name: Scan root Terraform configuration with Checkov
-        run: checkov -d . --framework terraform --skip-path .terraform --skip-path backend-bootstrap --compact --soft-fail
+        run: |
+          checkov -d . \
+            --framework terraform \
+            --skip-path .terraform \
+            --skip-path backend-bootstrap \
+            --skip-path application-iam-bootstrap \
+            --skip-path github-oidc-bootstrap \
+            --compact --soft-fail
 
-      - name: Scan bootstrap Terraform configuration with Checkov
+      - name: Scan backend bootstrap with Checkov
         run: checkov -d backend-bootstrap --framework terraform --skip-path .terraform --compact --soft-fail
+
+      - name: Scan application IAM bootstrap with Checkov
+        run: checkov -d application-iam-bootstrap --framework terraform --skip-path .terraform --compact --soft-fail
+
+      - name: Scan GitHub OIDC bootstrap with Checkov
+        run: checkov -d github-oidc-bootstrap --framework terraform --skip-path .terraform --compact --soft-fail

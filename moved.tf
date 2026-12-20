@@ -66,54 +66,9 @@ moved {
 
 moved {
   from = aws_security_group.ec2
-  to   = module.compute.aws_security_group.ec2
+  to   = module.security.aws_security_group.ec2
 }
 
-moved {
-  from = aws_vpc_security_group_ingress_rule.ec2_ssh
-  to   = module.compute.aws_vpc_security_group_ingress_rule.ec2_ssh
-}
-
-moved {
-  from = aws_vpc_security_group_ingress_rule.ec2_http
-  to   = module.compute.aws_vpc_security_group_ingress_rule.ec2_http
-}
-
-moved {
-  from = aws_vpc_security_group_ingress_rule.ec2_https
-  to   = module.compute.aws_vpc_security_group_ingress_rule.ec2_https
-}
-
-moved {
-  from = aws_vpc_security_group_egress_rule.ec2_all
-  to   = module.compute.aws_vpc_security_group_egress_rule.ec2_all
-}
-
-moved {
-  from = aws_instance.app
-  to   = module.compute.aws_instance.app
-}
-
-
-moved {
-  from = data.aws_iam_policy_document.ec2_assume_role
-  to   = module.iam.data.aws_iam_policy_document.ec2_assume_role
-}
-
-moved {
-  from = aws_iam_role.ec2
-  to   = module.iam.aws_iam_role.ec2
-}
-
-moved {
-  from = aws_iam_role_policy_attachment.ec2_ssm
-  to   = module.iam.aws_iam_role_policy_attachment.ec2_ssm
-}
-
-moved {
-  from = aws_iam_instance_profile.ec2
-  to   = module.iam.aws_iam_instance_profile.ec2
-}
 
 
 moved {

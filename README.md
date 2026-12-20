@@ -1,320 +1,354 @@
-# AWS Terraform Learning Project
+# Production-Oriented AWS Infrastructure with Terraform
 
-> **Project summary**
-> - Modular Terraform (network, compute, IAM, storage) for a two-AZ VPC with 2 public and 2 private subnets, an Nginx EC2 instance (IMDSv2, encrypted EBS), SSM access, an encrypted application S3 bucket, and S3 remote state with native locking (`use_lockfile`).
-> - Terraform created 29 resources; the deployment was verified on 11 December 2026, then destroyed to avoid cost. The separate remote-state backend remains.
-> - Verified: instance health, IMDSv2, encrypted EBS, SSM connectivity, HTTP 200, security group rules, S3 settings, and the remote-state object.
-> - Not done: HTTPS/TLS (port 443 rule exists, but no listener or certificate); NAT Gateway was never deployed or tested; private subnets held no workloads.
-> - CI: fmt, validate, TFLint, Checkov (`--soft-fail`, so findings do not fail the build); no AWS credentials in CI.
+A modular AWS infrastructure portfolio project built with Terraform, demonstrating cloud architecture, infrastructure automation, security, observability and CI/CD practices.
 
-## Known limitations
+This project is designed for hands-on learning and DevOps, Cloud Engineer, Platform Engineer and SRE interviews. It is not a live production environment.
 
-- Checkov uses `--soft-fail`, so findings do not fail the build.
-- The SSH CIDR is derived from the public IP detected at plan time and can change between networks.
-- The application bucket name is hardcoded in `storage-module.tf`.
-- Port 443 is open in the security group, but TLS is not configured.
+## Architecture
 
-This modular AWS Terraform repository is a learning and portfolio project covering reusable modules, remote-state bootstrapping, VPC networking, IAM, S3, EC2, CI validation, and static security scanning.
+The infrastructure is designed around a multi-AZ AWS architecture:
 
-This is a learning project, not production-ready infrastructure.
+- Custom VPC across two Availability Zones
+- Public and private subnets
+- Internet-facing Application Load Balancer
+- EC2 instances deployed in private subnets
+- Auto Scaling Group for availability and instance replacement
+- Shared NAT Gateway for outbound internet connectivity
+- S3 Gateway VPC Endpoint
+- CloudWatch monitoring, logging and alarms
+- Encrypted SNS notifications
+- AWS Budgets cost monitoring
+- Optional HTTPS using ACM
+- Remote Terraform state with native state locking
+- GitHub Actions infrastructure validation
+- GitHub OIDC authentication foundation
 
-The separate `backend-bootstrap` S3 bucket was provisioned for root remote state and remains in place. The application infrastructure is managed by the root configuration; the bootstrap configuration uses its own local state.
+## Infrastructure Components
 
-## Architecture and deployment lifecycle
+### Networking
 
-The root configuration calls separate network, compute, IAM, and storage modules. The completed deployment used a VPC in `us-east-1` with two public and two private subnets across two Availability Zones. The Amazon Linux 2023 `t3.micro` EC2 instance ran Nginx in public subnet 1 with a public IPv4 address. Its 10 GB `gp3` root EBS volume was encrypted, and IMDSv2 was required. NAT was intentionally disabled to avoid its additional charges. The verified application deployment was later destroyed; the diagram describes its former architecture, not current resources.
+- VPC with configurable CIDR
+- Two public subnets
+- Two private subnets
+- Internet Gateway
+- Shared NAT Gateway
+- Public and private route tables
+- Security groups
+- VPC Flow Logs
+- S3 Gateway VPC Endpoint
 
-```mermaid
-flowchart LR
-    developer["Developer<br/>Local PowerShell and Terraform"]
-    ci["GitHub Actions<br/>Format, validate, TFLint, Checkov<br/>No AWS credentials or deployment"]
-    root["Root Terraform configuration"]
-    netModule["network module"]
-    computeModule["compute module"]
-    iamModule["IAM module"]
-    storageModule["storage module"]
+### Compute
 
-    developer -->|manual Terraform operations| root
-    ci -.->|root checks only| root
-    ci -.->|bootstrap checks only| bootstrapConfig
-    root --> netModule
-    root --> computeModule
-    root --> iamModule
-    root --> storageModule
+- Amazon Linux 2023
+- EC2 Launch Template
+- Private EC2 instances without public IP addresses
+- Auto Scaling Group
+- Nginx web server
+- CloudWatch Agent
+- IMDSv2 enforcement
+- Encrypted gp3 EBS volumes
+- ELB-based instance health checks
 
-    subgraph bootstrap["Separate backend-bootstrap configuration"]
-        bootstrapConfig["Bootstrap Terraform"]
-        bootstrapLocalState["Bootstrap state<br/>Local backend"]
-        bootstrapConfig --> bootstrapLocalState
-    end
+Default Auto Scaling capacity:
 
-    subgraph aws["Former main/root application infrastructure — destroyed after verification"]
-        subgraph vpc["Application VPC 10.0.0.0/16 — us-east-1 (destroyed)"]
-            igw["Internet Gateway"]
-            publicRouteTable["Public route table<br/>0.0.0.0/0 to IGW"]
-            privateRouteTable["Shared private route table"]
-
-            public1["Public subnet 1<br/>10.0.1.0/24<br/>us-east-1a"]
-            public2["Public subnet 2<br/>10.0.2.0/24<br/>us-east-1b"]
-            private1["Private subnet 1<br/>10.0.11.0/24<br/>us-east-1a"]
-            private2["Private subnet 2<br/>10.0.12.0/24<br/>us-east-1b"]
-
-            ec2["Previously deployed Amazon Linux 2023 EC2 t3.micro<br/>Nginx; public IPv4<br/>Encrypted 10 GB gp3 root volume; IMDSv2 required"]
-            ec2SecurityGroup["EC2 security group"]
-            instanceProfile["EC2 instance profile"]
-            iamRole["IAM role"]
-
-            natEip["Optional NAT Elastic IP<br/>not created; NAT disabled"]
-            natGateway["Optional NAT Gateway<br/>not created; NAT disabled"]
-
-            public1 -->|associated with| publicRouteTable
-            public2 -->|associated with| publicRouteTable
-            publicRouteTable -->|default route| igw
-            igw --> internet["Internet"]
-
-            private1 -->|associated with| privateRouteTable
-            private2 -->|associated with| privateRouteTable
-            public1 -->|hosts| ec2
-            ec2SecurityGroup -->|attached to| ec2
-            sshSource["Configured SSH CIDR"] -->|SSH| ec2SecurityGroup
-            internet -->|HTTP and HTTPS ingress rules; no HTTPS listener/certificate| ec2SecurityGroup
-
-            instanceProfile --> iamRole
-            ec2 -->|uses| instanceProfile
-
-            public1 -.->|when enabled| natGateway
-            natEip --> natGateway
-            privateRouteTable -.->|0.0.0.0/0 route only when enable_nat_gateway=true| natGateway
-        end
-
-        appBucket["Application S3 bucket<br/>destroyed"]
-    end
-
-    subgraph backendState["Persistent remote-state backend — remains after application destroy"]
-        stateBucket["S3 backend bucket and root state object<br/>SSE-S3 AES256; native lockfile is temporary"]
-    end
-
-    netModule --> vpc
-    computeModule --> ec2
-    iamModule --> iamRole
-    storageModule --> appBucket
-    bootstrapConfig -->|separately provisioned; local bootstrap state| stateBucket
-    root -.->|S3 backend state and native lockfile| stateBucket
-```
-
-The Terraform configuration has `enable_nat_gateway = false`. During the deployment, the private subnets had no internet egress route, while VPC-local communication remained available through the VPC's local route. Enabling the option would create one NAT Gateway in `us-east-1a` and a default route for the shared private route table; NAT was not created.
-
-During the deployment, the EC2 security group allowed HTTP (TCP 80) and HTTPS (TCP 443) ingress from the internet and restricted SSH (TCP 22) to one configured public IPv4 address (`/32`). **Only the HTTP website was verified. An HTTPS/TLS listener and certificate were not configured or verified; the port 443 security-group rule does not mean HTTPS is working.**
-
-## Module responsibilities
-
-| Module | Responsibility defined by Terraform |
+| Setting | Value |
 |---|---|
-| `network` | Creates the VPC, restricted default security group, Internet Gateway, two public and two private subnets, public/private route tables and associations, and optional single NAT Gateway, EIP, and private default route. |
-| `compute` | Creates the EC2 security group and EC2 instance. SSH ingress uses the detected public IP as its `/32` CIDR; HTTP and HTTPS ingress rules allow IPv4 internet traffic. The instance requires IMDSv2 and uses user data to install and start Nginx. The HTTPS ingress rule is not an HTTPS listener or TLS certificate. |
-| `iam` | Creates the EC2 role and instance profile, attaching `AmazonSSMManagedInstanceCore`. |
-| `storage` | Creates the application S3 bucket with versioning, SSE-S3 encryption, public-access blocking, and bucket-owner-enforced ownership. |
-| `backend-bootstrap` | Separately creates a randomly suffixed remote-state S3 bucket with versioning, SSE-S3, public-access blocking, ownership controls, `force_destroy = false`, and `prevent_destroy = true`. Its own state uses the local backend. |
+| Minimum | 2 |
+| Desired | 2 |
+| Maximum | 4 |
+| Health check | ELB |
+| Grace period | 300 seconds |
 
-During the deployment, the EC2 instance was in public subnet 1 with a public IPv4 address. Its IAM role had `AmazonSSMManagedInstanceCore` attached and was associated with an instance profile; Systems Manager connectivity and read-only diagnostics were verified.
+The Auto Scaling Group supports instance replacement and capacity management. Dynamic scaling policies can be added as a future enhancement.
 
-## Prerequisites
+### Load Balancing
 
-- Terraform **1.15.8** is used by this project and CI. The Terraform configuration requires `>= 1.10.0`.
-- AWS provider constraint: `~> 6.0`. The root also requires the HTTP provider (`~> 3.0`); the bootstrap configuration requires the Random provider (`~> 3.6`).
-- AWS CLI and AWS credentials configured for the account where you intentionally choose to deploy. Terraform uses the AWS provider credential chain; do not commit credentials.
-- Git.
-- An SSH **public** key for the `public_key` input. Never supply or commit a private key.
+- Internet-facing Application Load Balancer
+- HTTP listener
+- Optional HTTPS listener with ACM certificate
+- HTTP-to-HTTPS redirection when HTTPS is enabled
+- Target group health checks
+- Optional ALB access logging
+- Configurable deletion protection
 
-The configured AWS region is `us-east-1`. Provider lockfiles are separate for the root and `backend-bootstrap`.
+### Security
 
-## Inputs
+- Private application instances
+- Security group-based traffic restrictions
+- IMDSv2 required
+- Encrypted EBS volumes
+- IAM instance profiles
+- AWS Systems Manager integration
+- S3 public access blocking
+- S3 server-side encryption
+- S3 versioning
+- Encrypted SNS notifications
+- GitHub OIDC authentication foundation
 
-| Root variable | Required | Default | Description |
-|---|---:|---|---|
-| `public_key` | Yes | None | Public SSH key used to create the EC2 key pair. The variable is marked sensitive, but its value must be the public key, never a private key. |
-| `enable_nat_gateway` | No | `false` | Enables one NAT Gateway, one EIP, and the private default route. Enabling NAT can incur ongoing charges. |
+### Observability
 
-The network module also defines `vpc_cidr`, `project_name`, and `environment`, but these are not root inputs: the root module wiring supplies their values. The application bucket name is currently set directly in `storage-module.tf`, not exposed as a root variable.
+CloudWatch collects application and infrastructure logs, including:
 
-## Remote state and setup
+- System messages
+- Cloud-init output
+- Nginx access logs
+- Nginx error logs
+- VPC Flow Logs
 
-The root backend in `backend.tf` uses the S3 bucket `terraform-devops-state-2b6b96b290f32572`, key `devops-aws-terraform/terraform.tfstate`, region `us-east-1`, encryption, and Terraform's native S3 lockfile (`use_lockfile = true`). The backend bucket and state object still exist; the object uses AES256 server-side encryption. The lockfile is temporary and is not expected to persist when no Terraform operation is running. The bootstrap configuration is separate and has **no S3 backend block**, so its own Terraform state is local.
+Default log retention: 30 days.
 
-The bootstrap bucket name is generated by `random_id` and exposed as `state_bucket_name`. Before initializing the root backend, verify that this output exactly matches the literal bucket name in `backend.tf`. Do not change the root backend bucket casually.
+CloudWatch alarms cover:
 
-### Bootstrap, if the bucket is not already managed
+- High EC2 CPU utilization
+- Unhealthy ALB targets
+- ALB HTTP 5xx errors
+- Target HTTP 5xx errors
+- Insufficient in-service ASG instances
 
-Run bootstrap initialization and validation independently. Review the plan before any bootstrap apply because bucket creation, retention, and storage have costs.
+Alarm notifications are published to an encrypted SNS topic. Email subscriptions require confirmation.
 
-```powershell
-Push-Location .\backend-bootstrap
-terraform init -backend=false -input=false
-terraform validate -no-color
-terraform plan -input=false
-# Only for first-time bootstrap, and only after reviewing the plan:
-# terraform apply -input=false
-# After the reviewed first-time apply:
-# terraform output state_bucket_name
-Pop-Location
-```
+### Cost Monitoring
 
-Do **not** run bootstrap apply again as a routine setup step for a bucket already managed by this configuration. Use the existing bootstrap local state and its output to confirm the bucket. If the bucket exists but the local bootstrap state is missing or its ownership is uncertain, stop and reconcile that situation before applying anything. Preserve the bootstrap local state securely; do not commit it.
+An AWS Budget monitors monthly costs with actual and forecasted spending notifications.
 
-After confirming the bootstrap bucket matches `backend.tf`, initialize the root configuration with its configured S3 backend:
+The default monthly budget is USD 50.
 
-```powershell
-terraform init -input=false
-terraform validate -no-color
-```
+A budget is a notification mechanism, not a hard spending limit.
 
-The following is an example of supplying the required public key locally in PowerShell. Use your actual public-key file path. The file shown is an example path already used by this project; do not substitute a private key.
-
-```powershell
-$env:TF_VAR_public_key = (Get-Content "$HOME\.ssh\devops-aws-project.pub" -Raw).Trim()
-try {
-    terraform plan -input=false
-    # Apply only if you intentionally choose to deploy after reviewing the plan:
-    # terraform apply -input=false
-}
-finally {
-    Remove-Item Env:TF_VAR_public_key -ErrorAction SilentlyContinue
-}
-```
-
-These are setup instructions for a deployment. The documented deployment currently has `enable_nat_gateway = false`; setting it to `true` would create a billable NAT Gateway and change private-subnet routing.
-
-## Outputs
-
-The root configuration defines these outputs:
-
-| Root output | Meaning |
-|---|---|
-| `vpc_id` | Project VPC ID |
-| `ec2_instance_id` | Application EC2 instance ID |
-| `app_public_ip` | Application EC2 public IPv4 address |
-| `s3_bucket_name` | Application S3 bucket name |
-
-Module outputs are also defined: network (`vpc_id`, `public_subnet_ids`, `private_subnet_ids`), compute (`security_group_id`, `instance_id`, `public_ip`), IAM (`instance_profile_name`, `iam_role_arn`), and storage (`bucket_name`, `bucket_arn`). The separate bootstrap outputs are `state_bucket_name`, `aws_region`, and `suggested_state_key`.
-
-Root outputs are available after the root infrastructure has been successfully applied and the state contains those resources. The application infrastructure is currently destroyed, so this README does not report live application output values.
-
-## CI and security scanning
-
-The GitHub Actions workflow runs for pushes and pull requests targeting `main` or `master`, with `contents: read` permission. It runs:
-
-- Recursive Terraform formatting checks.
-- Independent root and bootstrap `terraform init -backend=false` and validation steps.
-- TFLint on root and bootstrap using TFLint `v0.66.0` and AWS ruleset `0.50.0`.
-- Independent Checkov Terraform scans for root/local modules and `backend-bootstrap`, using Python `3.12` and Checkov `3.4.14`.
-
-CI does not configure AWS credentials or OIDC, does not access the S3 backend, and does not run Terraform plan or apply. Checkov uses `--soft-fail`: findings are shown but do not by themselves fail the workflow. A green workflow therefore does **not** mean Checkov reported zero findings.
-
-## Security design and limitations
-
-The application stack has been destroyed; this list describes the Terraform configuration, not active AWS settings.
-
-- EC2 metadata options require IMDSv2 tokens.
-- The VPC default security group is configured with no ingress or egress rules. The application EC2 uses its own security group.
-- The compute configuration derives the SSH CIDR from the public IP detected at plan time; HTTP and HTTPS ingress rules allow `0.0.0.0/0`.
-- The EC2 security group allows all IPv4 egress.
-- The application S3 bucket enables versioning, SSE-S3 (AES-256), public-access blocking, and bucket-owner-enforced ownership.
-- The bootstrap state bucket enables versioning, SSE-S3, public-access blocking, and ownership controls. It also has `force_destroy = false` and a Terraform `prevent_destroy` lifecycle rule.
-- The application bucket configuration uses SSE-S3 rather than KMS and has no access logging, lifecycle rules, cross-region replication, or event notifications. The VPC configuration does not enable Flow Logs.
-- The configuration has no load balancer or Auto Scaling Group and places EC2 in a public subnet with a public IPv4 address when deployed.
-
-These controls are learning examples, not a production security review or production-ready design.
-
-## Cost considerations
-
-Potential AWS charges include:
-
-- EC2 compute and EBS storage.
-- Public IPv4 addresses.
-- S3 storage, requests, and retained object versions.
-- If `enable_nat_gateway = true`, NAT Gateway hourly and per-GB data-processing charges.
-- Potential cross-AZ data-transfer charges because both private subnets use one NAT Gateway in `us-east-1a`, including traffic from `us-east-1b`.
-
-NAT is disabled in this configuration to avoid its recurring hourly and processing charges. The persistent backend bucket and its stored/versioned state may continue to incur S3 charges. Check current AWS pricing for the selected region and expected usage; no cost estimate or hard spending cap is claimed here.
-
-## Validation and testing status
-
-The infrastructure was deployed and verified on **11 December 2026**. Terraform apply reported **29 added, 0 changed, 0 destroyed**. The following eight verification areas passed at that time:
-
-- **EC2 health and configuration:** Instance was running; system, instance, and attached EBS status checks passed. IMDSv2 was required.
-- **EBS:** The 10 GB `gp3` root volume was encrypted and attached.
-- **Security group:** SSH was restricted to one configured IPv4 `/32`; HTTP/HTTPS ingress rules and the outbound rule were inspected.
-- **VPC and networking:** VPC CIDR, all four subnet CIDRs/AZs, Internet Gateway attachment, route-table associations, and routes were inspected. No NAT Gateway or private NAT route was present.
-- **Application S3 bucket:** Versioning, SSE-S3 (`AES256`), all four public-access block settings, and `BucketOwnerEnforced` ownership were verified.
-- **Systems Manager and Nginx:** The instance was Online in Systems Manager. Read-only Run Command confirmed Nginx was active and returned the expected page.
-- **Terraform remote state:** The configured S3 state object was present; its contents were not downloaded for this verification.
-- **Public HTTP endpoint:** The website returned HTTP 200 and the expected welcome page.
-
-The Nginx checks returned:
+## Project Structure
 
 ```text
-systemctl is-active nginx: active
-curl -s http://localhost/:
-<h1>DevOps AWS Project</h1><p>EC2 successfully deployed with Terraform 🚀</p>
-Public HTTP response: 200
-```
-
-These deployment checks are separate from CI's static checks:
-
-- **Terraform formatting and validation:** The workflow runs recursive formatting and validates root and bootstrap configurations after backend-disabled initialization.
-- **TFLint:** Static Terraform linting for root and bootstrap with the configured AWS ruleset.
-- **Checkov:** Static Terraform security-policy scanning. Its workflow steps use `--soft-fail`.
-- **GitHub Actions:** Runs the checks above. It has no AWS credentials and does not deploy infrastructure.
-- **Terraform plans:** Read-only plans show proposed actions; a plan alone does not prove deployment or runtime behavior.
-
-The reviewed destroy plan reported **0 added, 0 changed, 29 destroyed**. Read-only cleanup verification confirmed `terraform state list` returned no resource addresses, the EC2 instance was terminated, the application VPC and application S3 bucket were not found, and the separate remote-state backend bucket and encrypted state object remained. These results document a learning/portfolio lifecycle, not production readiness. HTTPS/TLS was not configured or verified.
-
-## Cleanup and state protection
-
-The root application stack has been destroyed; the separate `backend-bootstrap` configuration manages the persistent remote-state bucket using its own local state, and the bucket and root state object remain.
-
-Before any future deployment cleanup, review the plan carefully and preserve any data that must remain. The backend bucket must remain available while root state is stored there. The bootstrap bucket has `prevent_destroy` and `force_destroy = false`; do not remove it as part of routine application cleanup. Versioned S3 objects and delete markers may require separate, deliberate cleanup. Preserve the bootstrap local state and do not treat backend-bucket deletion as ordinary project cleanup.
-
-## Project structure
-
-```text
-devops-aws-terraform/
+.
+├── modules/
+│   ├── network/
+│   ├── compute/
+│   ├── load-balancer/
+│   ├── iam/
+│   ├── storage/
+│   ├── observability/
+│   ├── monitoring/
+│   └── budget/
+├── backend-bootstrap/
+├── application-iam-bootstrap/
+├── github-oidc-bootstrap/
+├── docs/
+│   └── evidence/
 ├── .github/
 │   └── workflows/
-│       └── terraform-checks.yml
-├── .gitignore
-├── backend-bootstrap/
-│   ├── .terraform.lock.hcl
-│   ├── main.tf
-│   ├── outputs.tf
-│   └── versions.tf
-├── modules/
-│   ├── compute/
-│   ├── iam/
-│   ├── network/
-│   └── storage/
-├── .tflint.hcl
-├── .terraform.lock.hcl
-├── backend.tf
-├── compute-module.tf
-├── iam-module.tf
 ├── main.tf
-├── moved.tf
-├── network-module.tf
-├── outputs.tf
 ├── providers.tf
-├── storage-module.tf
 ├── variables.tf
+├── outputs.tf
 └── README.md
 ```
 
-## Future learning improvements
+## Prerequisites
 
-Not currently implemented:
+- Terraform 1.10 or later
+- AWS CLI
+- AWS account with appropriate permissions
+- Git
+- An SSH public key
+- A valid email address for notifications
 
-- Add an Application Load Balancer and Auto Scaling Group.
-- Move application compute into private subnets and design private access.
-- Use one NAT Gateway per Availability Zone where the availability and cost tradeoff is justified.
-- Add VPC endpoints for selected AWS services.
-- Add appropriate observability, logging, and retention controls.
-- Add a separately reviewed OIDC-based deployment workflow with least-privilege permissions.
+The project has been developed using Terraform 1.15.8 and AWS provider 6.66.0.
+
+Default AWS region: us-east-1.
+
+## Terraform State
+
+Remote state is stored in a dedicated S3 backend.
+
+The backend includes:
+
+- S3 versioning
+- Server-side encryption
+- Public access blocking
+- Native S3 state locking
+- Terraform deletion protection for the bootstrap bucket
+
+The backend bootstrap resources are managed separately.
+
+Preserve the bootstrap state securely. Do not commit Terraform state files to Git.
+
+## Deployment Workflow
+
+### 1. Configure AWS credentials
+
+Configure an authorized AWS CLI profile and verify the active identity:
+
+```powershell
+aws sts get-caller-identity
+```
+
+### 2. Bootstrap remote state
+
+Initialize and review the backend-bootstrap configuration before creating any resources.
+
+Existing deployments must reuse the existing backend and its corresponding state. Do not recreate bootstrap resources without reviewing ownership and state.
+
+### 3. Configure variables
+
+Provide the required variables:
+
+- public_key
+- budget_notification_email
+
+Optional configuration includes:
+
+- project_name
+- environment
+- vpc_cidr
+- availability_zones
+- instance_type
+- enable_https
+
+Never commit private SSH keys, credentials or sensitive Terraform variable files.
+
+### 4. Initialize Terraform
+
+```powershell
+terraform init
+```
+
+### 5. Validate configuration
+
+```powershell
+terraform fmt -recursive
+terraform validate
+```
+
+### 6. Review the execution plan
+
+```powershell
+terraform plan
+```
+
+Review all proposed changes, costs and security implications before applying.
+
+### 7. Deploy
+
+After reviewing and approving the execution plan:
+
+```powershell
+terraform apply
+```
+
+### 8. Verify
+
+```powershell
+terraform output
+```
+
+Verify:
+
+- ALB DNS endpoint
+- Target group health
+- EC2 instance health
+- Auto Scaling Group capacity
+- CloudWatch logs and alarms
+- SNS email subscription confirmation
+- S3 security settings
+
+## CI/CD
+
+GitHub Actions provides infrastructure validation through:
+
+- Terraform formatting checks
+- Terraform initialization without remote backend access
+- Terraform validation
+- TFLint
+- Checkov security scanning
+
+Checkov is currently configured as a soft-fail security scan.
+
+The CI validation workflow does not require AWS deployment credentials.
+
+A separate GitHub OIDC bootstrap configuration provides the identity foundation for future authenticated deployment workflows. Deployment permissions must be explicitly configured and reviewed.
+
+## HTTPS
+
+HTTPS is optional.
+
+When enabled, the ALB uses an ACM certificate and redirects HTTP requests to HTTPS.
+
+Certificate validation and DNS configuration must be completed before HTTPS can be used successfully.
+
+## Cost Considerations
+
+This architecture can incur ongoing AWS charges, particularly for:
+
+- Application Load Balancer
+- NAT Gateway
+- EC2 instances
+- EBS volumes
+- CloudWatch
+- Public IPv4 addresses
+- Data transfer
+
+The shared NAT Gateway is a deliberate cost optimization for this portfolio environment. It introduces a cross-AZ dependency and is not equivalent to a fully resilient per-AZ NAT design.
+
+Review the AWS pricing for your region before deployment.
+
+## Validation Status
+
+### Previous architecture
+
+The earlier single-instance architecture was successfully deployed, verified and destroyed.
+
+Historical evidence is available in the documentation directory.
+
+### Current architecture
+
+The upgraded multi-AZ architecture has passed local Terraform formatting and validation checks.
+
+Runtime deployment, end-to-end verification and production readiness testing remain pending.
+
+## Cleanup
+
+Review the destruction plan before removing application infrastructure:
+
+```powershell
+terraform plan -destroy
+```
+
+Only after confirming the intended resources:
+
+```powershell
+terraform destroy
+```
+
+The remote state backend is managed separately and should be preserved unless explicitly decommissioning the project.
+
+## Future Improvements
+
+- Dynamic Auto Scaling policies
+- Per-AZ NAT Gateways for higher availability
+- Automated application deployment
+- HTTPS and custom domain verification
+- ALB access log integration
+- Automated integration testing
+- Disaster recovery testing
+- Infrastructure drift detection
+- Deployment workflow using GitHub OIDC
+
+## Technologies
+
+- AWS
+- Terraform
+- GitHub Actions
+- Amazon EC2
+- Application Load Balancer
+- Auto Scaling
+- CloudWatch
+- SNS
+- IAM
+- S3
+- AWS Systems Manager
+- AWS Budgets
+- TFLint
+- Checkov
+
+## Disclaimer
+
+This is a learning and portfolio project demonstrating production-oriented infrastructure patterns. It has not been certified or validated for production workloads.
