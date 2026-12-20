@@ -1,15 +1,24 @@
+output "autoscaling_group_name" {
+  description = "Name of the application Auto Scaling group."
+  value       = aws_autoscaling_group.app.name
+}
 
-output "security_group_id" {
-  description = "ID of the EC2 security group"
-  value       = aws_security_group.ec2.id
+output "autoscaling_group_arn" {
+  description = "ARN of the application Auto Scaling group."
+  value       = aws_autoscaling_group.app.arn
+}
+
+output "launch_template_id" {
+  description = "ID of the application launch template."
+  value       = aws_launch_template.app.id
 }
 
 output "instance_id" {
-  description = "ID of the application EC2 instance"
-  value       = aws_instance.app.id
+  description = "Temporary compatibility output; null because the Auto Scaling group has no single stable instance ID."
+  value       = null
 }
 
 output "public_ip" {
-  description = "Public IPv4 address of the application EC2 instance"
-  value       = aws_instance.app.public_ip
+  description = "Temporary compatibility output; null because instances are private and have no public IP."
+  value       = null
 }

@@ -5,7 +5,7 @@ resource "aws_key_pair" "ec2" {
 
   tags = {
     Name        = "devops-aws-project-key"
-    Environment = "dev"
-    Project     = "terraform-devops"
+    Environment = var.environment
+    Project     = var.project_name
   }
 }

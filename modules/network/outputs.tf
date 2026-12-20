@@ -18,3 +18,7 @@ output "private_subnet_ids" {
     aws_subnet.private_2.id
   ]
 }
+output "flow_log_arn" {
+  description = "ARN of the VPC Flow Log."
+  value       = aws_flow_log.vpc.arn
+}

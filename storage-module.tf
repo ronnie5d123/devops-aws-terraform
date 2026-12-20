@@ -2,7 +2,7 @@
 module "storage" {
   source = "./modules/storage"
 
-  bucket_name  = "devops-aws-project-pranav"
-  project_name = "terraform-devops"
-  environment  = "dev"
+  bucket_name  = var.bucket_name
+  project_name = var.project_name
+  environment  = var.environment
 }
