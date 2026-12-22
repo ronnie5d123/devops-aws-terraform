@@ -6,6 +6,10 @@ This project implements production-oriented AWS infrastructure patterns with mod
 
 ## Architecture
 
+## AWS Architecture Diagram
+
+[View the AWS architecture diagram](docs/aws-architecture-diagram.md)
+
 The infrastructure is designed around a multi-AZ AWS architecture:
 
 - Custom VPC across two Availability Zones
@@ -383,4 +387,6 @@ The remote state backend is managed separately and should be preserved unless ex
 - AWS Budgets
 - TFLint
 - Checkov
+
+
 
