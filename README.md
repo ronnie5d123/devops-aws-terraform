@@ -266,7 +266,7 @@ The OIDC configuration provides an authentication foundation. Automated deployme
 
 ### Monitoring encryption
 
-The optional customer-managed KMS key configuration has been removed to reduce ongoing infrastructure costs. Review the SNS encryption configuration before deployment.
+The optional customer-managed KMS key configuration has been removed to reduce ongoing infrastructure costs. SNS encryption and subscription settings should be verified before deployment.
 
 ## CI/CD
 

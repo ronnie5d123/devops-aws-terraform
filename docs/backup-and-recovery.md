@@ -64,7 +64,7 @@ planning goals and revise them after recovery exercises.
 - **CloudWatch logs are retained, not backed up by this project.** The EC2 and
   VPC Flow Logs groups have 30-day retention. Flow Logs capture rejected
   traffic only. CloudWatch alarms and the dashboard provide visibility; the
-  alarms have no notification actions configured in this stage. The AWS Budget
+  alarms have SNS notification actions configured. Email subscriptions must be confirmed before notifications can be received. The AWS Budget
   sends email notifications at its configured thresholds.
 
 S3 versioning in the same account and region is not disaster recovery against
