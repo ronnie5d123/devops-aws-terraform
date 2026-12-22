@@ -37,3 +37,6 @@ id_*
 .env.*
 
 # Terraform state and backups are already excluded above
+
+# Terraform saved execution plans
+*.tfplan

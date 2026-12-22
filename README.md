@@ -191,7 +191,6 @@ Existing deployments must reuse the existing backend and its corresponding state
 
 Provide the required variables:
 
-- public_key
 - budget_notification_email
 
 Optional configuration includes:
@@ -249,6 +248,29 @@ Verify:
 - CloudWatch logs and alarms
 - SNS email subscription confirmation
 - S3 security settings
+
+
+### Bootstrap prerequisites
+
+Before deploying the root infrastructure, prepare the following layers:
+
+1. `backend-bootstrap` — provision or reuse the remote state backend.
+2. `application-iam-bootstrap` — provision the EC2 instance profile and VPC Flow Logs IAM role.
+3. `github-oidc-bootstrap` — configure GitHub OIDC identity and deployment permissions.
+
+Initialize and review each bootstrap configuration separately using an authorized AWS identity. Configure the appropriate backend and required variables before applying.
+
+Use consistent project names, environment names, AWS account IDs and regions across all layers.
+
+The OIDC configuration provides an authentication foundation. Automated deployment is not currently enabled in the CI workflow.
+
+### Monitoring encryption
+
+The optional customer-managed KMS key configuration has been removed to reduce ongoing portfolio costs. Review the SNS encryption configuration before deployment.
+
+### Deployment limitations
+
+The upgraded multi-AZ architecture has been validated locally but has not undergone end-to-end AWS deployment testing. Review the Terraform plan and IAM permissions before any future deployment.
 
 ## CI/CD
 

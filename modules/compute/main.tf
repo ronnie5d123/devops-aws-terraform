@@ -33,7 +33,7 @@ resource "aws_launch_template" "app" {
     }
   }
 
-  user_data = base64encode(<<-EOF
+  user_data = base64encode(replace(<<-EOF
     #!/bin/bash
     set -euxo pipefail
 
@@ -85,8 +85,8 @@ resource "aws_launch_template" "app" {
       -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json \
       -s
     systemctl enable --now amazon-cloudwatch-agent
-  EOF
-  )
+    EOF
+  , "\r\n", "\n"))
 
   tag_specifications {
     resource_type = "instance"
