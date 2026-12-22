@@ -1,8 +1,8 @@
 # Production-Oriented AWS Infrastructure with Terraform
 
-A modular AWS infrastructure portfolio project built with Terraform, demonstrating cloud architecture, infrastructure automation, security, observability and CI/CD practices.
+A modular AWS infrastructure platform built with Terraform, implementing cloud architecture, infrastructure automation, security, observability and CI/CD practices.
 
-This project is designed for hands-on learning and DevOps, Cloud Engineer, Platform Engineer and SRE interviews. It is not a live production environment.
+This project implements production-oriented AWS infrastructure patterns with modular Terraform, security controls, observability and automated infrastructure validation.
 
 ## Architecture
 
@@ -266,11 +266,7 @@ The OIDC configuration provides an authentication foundation. Automated deployme
 
 ### Monitoring encryption
 
-The optional customer-managed KMS key configuration has been removed to reduce ongoing portfolio costs. Review the SNS encryption configuration before deployment.
-
-### Deployment limitations
-
-The upgraded multi-AZ architecture has been validated locally but has not undergone end-to-end AWS deployment testing. Review the Terraform plan and IAM permissions before any future deployment.
+The optional customer-managed KMS key configuration has been removed to reduce ongoing infrastructure costs. Review the SNS encryption configuration before deployment.
 
 ## CI/CD
 
@@ -308,23 +304,40 @@ This architecture can incur ongoing AWS charges, particularly for:
 - Public IPv4 addresses
 - Data transfer
 
-The shared NAT Gateway is a deliberate cost optimization for this portfolio environment. It introduces a cross-AZ dependency and is not equivalent to a fully resilient per-AZ NAT design.
+The shared NAT Gateway is a deliberate cost optimization for this infrastructure environment. It introduces a cross-AZ dependency and is not equivalent to a fully resilient per-AZ NAT design.
 
 Review the AWS pricing for your region before deployment.
 
-## Validation Status
+## Deployment and Validation
 
-### Previous architecture
+### AWS Deployment Verification
 
-The earlier single-instance architecture was successfully deployed, verified and destroyed.
+The initial infrastructure deployment was successfully provisioned and validated in AWS.
 
-Historical evidence is available in the documentation directory.
+Verification included:
 
-### Current architecture
+- EC2 instance health and status checks
+- HTTP application accessibility
+- AWS Systems Manager connectivity
+- VPC networking and route table verification
+- Security group rule validation
+- S3 security and versioning configuration
+- Successful Terraform resource destruction
 
-The upgraded multi-AZ architecture has passed local Terraform formatting and validation checks.
+Deployment evidence is available in the documentation directory.
 
-Runtime deployment, end-to-end verification and production readiness testing remain pending.
+### Infrastructure Upgrade Validation
+
+The current architecture extends the original deployment with multi-AZ networking, an Application Load Balancer, Auto Scaling, monitoring and GitHub OIDC deployment policies.
+
+Validation includes:
+
+- Terraform formatting and configuration validation
+- TFLint static analysis
+- Checkov security scanning
+- GitHub Actions CI pipeline verification
+
+The upgraded architecture has not yet undergone end-to-end AWS runtime validation.
 
 ## Cleanup
 
@@ -371,6 +384,3 @@ The remote state backend is managed separately and should be preserved unless ex
 - TFLint
 - Checkov
 
-## Disclaimer
-
-This is a learning and portfolio project demonstrating production-oriented infrastructure patterns. It has not been certified or validated for production workloads.
